@@ -1,21 +1,36 @@
+.beautiful-mermaid-container {
+  width: 80%;
+  margin: 0.75rem auto;
+}
+
 .beautiful-mermaid-svg {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  display: block;
+  max-width: 100%;
+  width: auto;
+  height: auto;
+  filter: none !important;
+  mix-blend-mode: normal !important;
+  isolation: isolate;
+  color-scheme: light dark;
+  backdrop-filter: none !important;
+  -webkit-filter: none !important;
+  transform: none;
 }
 
-.beautiful-mermaid-svg text {
-  fill: var(--fg);
+.beautiful-mermaid-svg,
+.beautiful-mermaid-svg * {
+  filter: none !important;
+  backdrop-filter: none !important;
+  mix-blend-mode: normal !important;
 }
 
-.beautiful-mermaid-svg path,
-.beautiful-mermaid-svg line,
-.beautiful-mermaid-svg rect,
-.beautiful-mermaid-svg circle {
-  stroke: var(--line);
-}
-
-.beautiful-mermaid-svg .node rect {
-  fill: var(--surface);
-  stroke: var(--border);
+.markdown-rendered .beautiful-mermaid-svg,
+.markdown-preview-view .beautiful-mermaid-svg,
+.mermaid .beautiful-mermaid-svg {
+  filter: none !important;
+  mix-blend-mode: normal !important;
+  opacity: 1 !important;
 }
 
 .beautiful-mermaid-missing {

@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__web-reader__webReader",
+      "Bash(npx skills:*)",
+      "mcp__tavily__tavily_search",
+      "Bash(curl:*)",
+      "Bash(export:*)",
+      "Bash(echo:*)",
+      "Bash(head:*)",
+      "Bash(echo export PYTHONIOENCODING=utf-8:*)",
+      "Bash(source:*)"
+    ]
+  }
+}

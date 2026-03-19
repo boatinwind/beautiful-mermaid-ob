@@ -2,9 +2,11 @@
 logs
 *.log
 npm-debug.log*
+*.tgz
 
 # Dependency directories
 node_modules/
+.npm-cache/
 
 # Build output
 *.js.map

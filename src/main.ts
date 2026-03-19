@@ -1,15 +1,58 @@
 import { Plugin, PluginSettingTab, Setting, MarkdownPostProcessorContext, App } from 'obsidian';
+import { THEMES } from 'beautiful-mermaid';
 import { renderBeautifulMermaid } from './renderer';
 
 interface BeautifulMermaidSettings {
     theme: string;
-    useDefaultMermaid: boolean;
+    backgroundColor: string;
 }
+
+const DEFAULT_THEME_OPTION = 'default';
+const THEME_LABELS: Record<string, string> = {
+    [DEFAULT_THEME_OPTION]: 'Default',
+    'zinc-light': 'zinc-light',
+    'zinc-dark': 'Zinc Dark',
+    'tokyo-night': 'Tokyo Night',
+    'tokyo-night-storm': 'Tokyo Storm',
+    'tokyo-night-light': 'Tokyo Light',
+    'catppuccin-mocha': 'Catppuccin',
+    'catppuccin-latte': 'Latte',
+    'nord': 'Nord',
+    'nord-light': 'Nord Light',
+    'dracula': 'Dracula',
+    'github-light': 'GitHub',
+    'github-dark': 'GitHub Dark',
+    'solarized-light': 'Solarized',
+    'solarized-dark': 'Solar Dark',
+    'one-dark': 'One Dark',
+};
 
 const DEFAULT_SETTINGS: BeautifulMermaidSettings = {
     theme: 'tokyo-night',
-    useDefaultMermaid: false
+    backgroundColor: '',
 };
+
+function formatThemeLabel(themeName: string): string {
+    const explicitLabel = THEME_LABELS[themeName];
+    if (explicitLabel) {
+        return explicitLabel;
+    }
+
+    return themeName
+        .split('-')
+        .map((segment) => {
+            if (segment.length === 0) {
+                return segment;
+            }
+
+            return segment[0].toUpperCase() + segment.slice(1);
+        })
+        .join(' ');
+}
+
+function getThemeNames(): string[] {
+    return Object.keys(THEMES).sort((left, right) => left.localeCompare(right));
+}
 
 export default class BeautifulMermaidPlugin extends Plugin {
     settings: BeautifulMermaidSettings;
@@ -19,15 +62,15 @@ export default class BeautifulMermaidPlugin extends Plugin {
 
         // Register markdown post processor
         this.registerMarkdownCodeBlockProcessor(
-            'mermaid',
+            'beautiful-mermaid',
             async (source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) => {
-                // If user wants to use default Mermaid, skip this processor
-                if (this.settings.useDefaultMermaid) {
-                    return;
-                }
-
                 try {
-                    await renderBeautifulMermaid(source, el, this.settings.theme);
+                    await renderBeautifulMermaid(
+                        source,
+                        el,
+                        this.settings.theme,
+                        this.settings.backgroundColor
+                    );
                 } catch (error) {
                     console.error('Beautiful Mermaid error:', error);
                     const errorDiv = document.createElement("div");
@@ -65,47 +108,44 @@ class BeautifulMermaidSettingTab extends PluginSettingTab {
         containerEl.empty();
 
         new Setting(containerEl)
-            .setName('Use default Mermaid')
-            .setDesc('Disable beautiful Mermaid and use Obsidian\'s built-in Mermaid renderer.')
-            .addToggle((toggle: import('obsidian').ToggleComponent) => toggle
-                .setValue(this.plugin.settings.useDefaultMermaid)
-                .onChange(async (value: boolean) => {
-                    this.plugin.settings.useDefaultMermaid = value;
-                    await this.plugin.saveSettings();
-                }));
+            .setName('Theme')
+            .setDesc('Select a theme for beautiful Mermaid code blocks.')
+            .addDropdown((dropdown: import('obsidian').DropdownComponent) => {
+                dropdown.addOption(DEFAULT_THEME_OPTION, formatThemeLabel(DEFAULT_THEME_OPTION));
+
+                for (const themeName of getThemeNames()) {
+                    dropdown.addOption(themeName, formatThemeLabel(themeName));
+                }
+
+                dropdown
+                    .setValue(this.plugin.settings.theme)
+                    .onChange(async (value: string) => {
+                        this.plugin.settings.theme = value;
+                        await this.plugin.saveSettings();
+                    });
+
+                return dropdown;
+            });
 
         new Setting(containerEl)
-            .setName('Theme')
-            .setDesc('Select a theme for beautiful Mermaid diagrams.')
-            .addDropdown((dropdown: import('obsidian').DropdownComponent) => dropdown
-                .addOption('tokyo-night', 'Tokyo night')
-                .addOption('tokyo-night-storm', 'Tokyo night storm')
-                .addOption('catppuccin-mocha', 'Catppuccin mocha')
-                .addOption('catppuccin-latte', 'Catppuccin latte')
-                .addOption('nord', 'Nord')
-                .addOption('nord-light', 'Nord light')
-                .addOption('dracula', 'Dracula')
-                .addOption('github-dark', 'GitHub dark')
-                .addOption('github-light', 'GitHub light')
-                .addOption('solarized-dark', 'Solarized dark')
-                .addOption('solarized-light', 'Solarized light')
-                .addOption('one-dark', 'One dark')
-                .addOption('zinc-dark', 'Zinc dark')
-                .addOption('zinc-light', 'Zinc light')
-                .setValue(this.plugin.settings.theme)
+            .setName('Background color')
+            .setDesc('Optional CSS color value to override the Mermaid diagram background.')
+            .addText((text) => text
+                .setPlaceholder('e.g. #ffffff, rgb(255, 255, 255), transparent')
+                .setValue(this.plugin.settings.backgroundColor)
                 .onChange(async (value: string) => {
-                    this.plugin.settings.theme = value;
+                    this.plugin.settings.backgroundColor = value.trim();
                     await this.plugin.saveSettings();
                 }));
 
         new Setting(containerEl)
             .setName('About')
-            .setDesc('Render diagrams with enhanced aesthetics and more than 15 built-in themes.')
+            .setDesc('Render ```beautiful-mermaid``` code blocks with enhanced aesthetics and more than 15 built-in themes.')
             .setHeading();
 
         new Setting(containerEl)
-            .setName('Reload required')
-            .setDesc('After changing settings, reload note for changes to take effect.')
+            .setName('Usage')
+            .setDesc('Use fenced code blocks with the language set to beautiful-mermaid.')
             .setClass('mod-warning');
     }
 }
