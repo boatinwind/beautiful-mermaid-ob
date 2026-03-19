@@ -1,13 +1,15 @@
-import { Plugin, PluginSettingTab, Setting, MarkdownPostProcessorContext, App } from 'obsidian';
+import { Plugin, PluginSettingTab, Setting, MarkdownPostProcessorContext, App, MarkdownView } from 'obsidian';
 import { THEMES } from 'beautiful-mermaid';
 import { renderBeautifulMermaid } from './renderer';
 
 interface BeautifulMermaidSettings {
     theme: string;
     backgroundColor: string;
+    diagramWidth: string;
 }
 
 const DEFAULT_THEME_OPTION = 'default';
+const DIAGRAM_WIDTH_OPTIONS = ['40%', '60%', '80%', '100%', '120%', '160%', '200%'] as const;
 const THEME_LABELS: Record<string, string> = {
     [DEFAULT_THEME_OPTION]: 'Default',
     'zinc-light': 'zinc-light',
@@ -30,6 +32,7 @@ const THEME_LABELS: Record<string, string> = {
 const DEFAULT_SETTINGS: BeautifulMermaidSettings = {
     theme: 'tokyo-night',
     backgroundColor: '',
+    diagramWidth: '80%',
 };
 
 function formatThemeLabel(themeName: string): string {
@@ -54,6 +57,16 @@ function getThemeNames(): string[] {
     return Object.keys(THEMES).sort((left, right) => left.localeCompare(right));
 }
 
+function normalizeSettings(settings: Partial<BeautifulMermaidSettings> | null | undefined): BeautifulMermaidSettings {
+    const merged = { ...DEFAULT_SETTINGS, ...(settings ?? {}) };
+
+    if (!DIAGRAM_WIDTH_OPTIONS.includes(merged.diagramWidth as (typeof DIAGRAM_WIDTH_OPTIONS)[number])) {
+        merged.diagramWidth = DEFAULT_SETTINGS.diagramWidth;
+    }
+
+    return merged;
+}
+
 export default class BeautifulMermaidPlugin extends Plugin {
     settings: BeautifulMermaidSettings;
 
@@ -69,7 +82,8 @@ export default class BeautifulMermaidPlugin extends Plugin {
                         source,
                         el,
                         this.settings.theme,
-                        this.settings.backgroundColor
+                        this.settings.backgroundColor,
+                        this.settings.diagramWidth
                     );
                 } catch (error) {
                     console.error('Beautiful Mermaid error:', error);
@@ -87,11 +101,34 @@ export default class BeautifulMermaidPlugin extends Plugin {
 
     async loadSettings() {
         const loaded = (await this.loadData()) as Partial<BeautifulMermaidSettings> | null;
-        this.settings = { ...DEFAULT_SETTINGS, ...(loaded ?? {}) };
+        this.settings = normalizeSettings(loaded);
     }
 
     async saveSettings() {
         await this.saveData(this.settings);
+        await this.refreshOpenPreviews();
+    }
+
+    async refreshOpenPreviews() {
+        for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
+            const view = leaf.view;
+            if (view instanceof MarkdownView) {
+                const renderedBlocks = view.containerEl.querySelectorAll<HTMLElement>('[data-beautiful-mermaid-source]');
+                if (renderedBlocks.length > 0) {
+                    await Promise.all(Array.from(renderedBlocks, (block) =>
+                        renderBeautifulMermaid(
+                            block.dataset.beautifulMermaidSource ?? '',
+                            block,
+                            this.settings.theme,
+                            this.settings.backgroundColor,
+                            this.settings.diagramWidth
+                        )
+                    ));
+                } else {
+                    view.previewMode.rerender(true);
+                }
+            }
+        }
     }
 }
 
@@ -137,6 +174,24 @@ class BeautifulMermaidSettingTab extends PluginSettingTab {
                     this.plugin.settings.backgroundColor = value.trim();
                     await this.plugin.saveSettings();
                 }));
+
+        new Setting(containerEl)
+            .setName('Diagram width')
+            .setDesc('Select the rendered diagram container width.')
+            .addDropdown((dropdown: import('obsidian').DropdownComponent) => {
+                for (const width of DIAGRAM_WIDTH_OPTIONS) {
+                    dropdown.addOption(width, width);
+                }
+
+                dropdown
+                    .setValue(this.plugin.settings.diagramWidth)
+                    .onChange(async (value: string) => {
+                        this.plugin.settings.diagramWidth = value;
+                        await this.plugin.saveSettings();
+                    });
+
+                return dropdown;
+            });
 
         new Setting(containerEl)
             .setName('About')

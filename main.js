@@ -97919,8 +97919,170 @@ function renderMermaidSVG(text, options = {}) {
   }
 }
 
+// src/source-normalizer.ts
+var SAFE_ASCII_ID = /^[A-Za-z0-9_-]+$/;
+var IDENTIFIER_PATTERN = "[\\p{L}\\p{N}_-]+";
+var IDENTIFIER_FLAGS = "u";
+var SHAPED_NODE_PATTERNS = [
+  new RegExp(`^(${IDENTIFIER_PATTERN})(\\(\\(\\(.+?\\)\\)\\))`, IDENTIFIER_FLAGS),
+  new RegExp(`^(${IDENTIFIER_PATTERN})(\\(\\[.+?\\]\\))`, IDENTIFIER_FLAGS),
+  new RegExp(`^(${IDENTIFIER_PATTERN})(\\(\\(.+?\\)\\))`, IDENTIFIER_FLAGS),
+  new RegExp(`^(${IDENTIFIER_PATTERN})(\\[\\[.+?\\]\\])`, IDENTIFIER_FLAGS),
+  new RegExp(`^(${IDENTIFIER_PATTERN})(\\[\\(.+?\\)\\])`, IDENTIFIER_FLAGS),
+  new RegExp(`^(${IDENTIFIER_PATTERN})(\\[\\/.+?\\\\\\])`, IDENTIFIER_FLAGS),
+  new RegExp(`^(${IDENTIFIER_PATTERN})(\\[\\\\.+?\\/\\])`, IDENTIFIER_FLAGS),
+  new RegExp(`^(${IDENTIFIER_PATTERN})(>.+?\\])`, IDENTIFIER_FLAGS),
+  new RegExp(`^(${IDENTIFIER_PATTERN})(\\{\\{.+?\\}\\})`, IDENTIFIER_FLAGS),
+  new RegExp(`^(${IDENTIFIER_PATTERN})(\\[.+?\\])`, IDENTIFIER_FLAGS),
+  new RegExp(`^(${IDENTIFIER_PATTERN})(\\(.+?\\))`, IDENTIFIER_FLAGS),
+  new RegExp(`^(${IDENTIFIER_PATTERN})(\\{.+?\\})`, IDENTIFIER_FLAGS)
+];
+var BARE_NODE_PATTERN = new RegExp(`^(${IDENTIFIER_PATTERN})`, IDENTIFIER_FLAGS);
+var ARROW_PATTERN = /^(<)?(-->|-.->|==>|---|-\.-|===)(?:\|([^|]*)\|)?/;
+var TEXT_ARROW_PATTERN = /^(<)?(--|-\.|==)\s+(.+?)\s+(-->|---|\.\->|-\.\-|==>|===)/;
+function shouldAliasIdentifier(id) {
+  return !SAFE_ASCII_ID.test(id);
+}
+function createAliaser(prefix) {
+  const aliases = /* @__PURE__ */ new Map();
+  let counter = 0;
+  return (id) => {
+    if (!shouldAliasIdentifier(id)) {
+      return id;
+    }
+    const existing = aliases.get(id);
+    if (existing) {
+      return existing;
+    }
+    counter += 1;
+    const alias = `${prefix}_${counter}`;
+    aliases.set(id, alias);
+    return alias;
+  };
+}
+function consumeNode2(text, aliasNodeId) {
+  for (const pattern of SHAPED_NODE_PATTERNS) {
+    const match = text.match(pattern);
+    if (match) {
+      return {
+        text: `${aliasNodeId(match[1])}${match[2]}`,
+        remaining: text.slice(match[0].length)
+      };
+    }
+  }
+  const bareMatch = text.match(BARE_NODE_PATTERN);
+  if (!bareMatch) {
+    return null;
+  }
+  return {
+    text: aliasNodeId(bareMatch[1]),
+    remaining: text.slice(bareMatch[0].length)
+  };
+}
+function consumeNodeGroup2(text, aliasNodeId) {
+  let remaining = text;
+  let rewritten = "";
+  const first = consumeNode2(remaining.trimStart(), aliasNodeId);
+  if (!first) {
+    return null;
+  }
+  rewritten += remaining.slice(0, remaining.length - remaining.trimStart().length);
+  rewritten += first.text;
+  remaining = first.remaining;
+  while (true) {
+    const leading = remaining.match(/^\s*&\s*/);
+    if (!leading) {
+      break;
+    }
+    rewritten += leading[0];
+    remaining = remaining.slice(leading[0].length);
+    const next = consumeNode2(remaining.trimStart(), aliasNodeId);
+    if (!next) {
+      rewritten += remaining;
+      return { text: rewritten, remaining: "" };
+    }
+    rewritten += remaining.slice(0, remaining.length - remaining.trimStart().length);
+    rewritten += next.text;
+    remaining = next.remaining;
+  }
+  return { text: rewritten, remaining };
+}
+function rewriteFlowLine(line, aliasNodeId) {
+  var _a2, _b, _c, _d, _e, _f;
+  const leadingWhitespace = (_b = (_a2 = line.match(/^\s*/)) == null ? void 0 : _a2[0]) != null ? _b : "";
+  let remaining = line.slice(leadingWhitespace.length);
+  const firstGroup = consumeNodeGroup2(remaining, aliasNodeId);
+  if (!firstGroup) {
+    return line;
+  }
+  let rewritten = leadingWhitespace + firstGroup.text;
+  remaining = firstGroup.remaining;
+  while (remaining.length > 0) {
+    const whitespace = (_d = (_c = remaining.match(/^\s*/)) == null ? void 0 : _c[0]) != null ? _d : "";
+    rewritten += whitespace;
+    remaining = remaining.slice(whitespace.length);
+    const arrowMatch = remaining.match(ARROW_PATTERN);
+    if (arrowMatch) {
+      rewritten += arrowMatch[0];
+      remaining = remaining.slice(arrowMatch[0].length);
+    } else {
+      const textArrowMatch = remaining.match(TEXT_ARROW_PATTERN);
+      if (!textArrowMatch) {
+        rewritten += remaining;
+        break;
+      }
+      rewritten += textArrowMatch[0];
+      remaining = remaining.slice(textArrowMatch[0].length);
+    }
+    const betweenWhitespace = (_f = (_e = remaining.match(/^\s*/)) == null ? void 0 : _e[0]) != null ? _f : "";
+    rewritten += betweenWhitespace;
+    remaining = remaining.slice(betweenWhitespace.length);
+    const nextGroup = consumeNodeGroup2(remaining, aliasNodeId);
+    if (!nextGroup) {
+      rewritten += remaining;
+      break;
+    }
+    rewritten += nextGroup.text;
+    remaining = nextGroup.remaining;
+  }
+  return rewritten;
+}
+function rewriteNodeList(listText, aliasNodeId) {
+  return listText.split(",").map((id) => id.trim()).filter((id) => id.length > 0).map((id) => aliasNodeId(id)).join(",");
+}
+function normalizeBeautifulMermaidSource(source) {
+  const aliasNodeId = createAliaser("n");
+  const aliasSubgraphId = createAliaser("sg");
+  return source.split("\n").map((line) => {
+    const subgraphMatch = line.match(/^(\s*subgraph)\s+(.+)$/u);
+    if (subgraphMatch) {
+      const rest = subgraphMatch[2].trim();
+      const bracketMatch = rest.match(new RegExp(`^(${IDENTIFIER_PATTERN})\\s*\\[(.+)\\]$`, IDENTIFIER_FLAGS));
+      if (bracketMatch) {
+        const subgraphId = aliasSubgraphId(bracketMatch[1]);
+        return `${subgraphMatch[1]} ${subgraphId}[${bracketMatch[2]}]`;
+      }
+      if (shouldAliasIdentifier(rest)) {
+        const subgraphId = aliasSubgraphId(rest);
+        return `${subgraphMatch[1]} ${subgraphId}["${rest}"]`;
+      }
+      return line;
+    }
+    const styleMatch = line.match(/^(\s*style)\s+(.+?)\s+(.+)$/u);
+    if (styleMatch) {
+      return `${styleMatch[1]} ${rewriteNodeList(styleMatch[2], aliasNodeId)} ${styleMatch[3]}`;
+    }
+    const classMatch = line.match(/^(\s*class)\s+(.+?)\s+([A-Za-z0-9_-]+)\s*$/u);
+    if (classMatch) {
+      return `${classMatch[1]} ${rewriteNodeList(classMatch[2], aliasNodeId)} ${classMatch[3]}`;
+    }
+    return rewriteFlowLine(line, aliasNodeId);
+  }).join("\n");
+}
+
 // src/renderer.ts
 var DEFAULT_THEME_OPTION = "default";
+var OBSIDIAN_FONT_STACK = "var(--font-text), var(--font-interface), -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
 function clearElement(element) {
   while (element.firstChild) {
     element.removeChild(element.firstChild);
@@ -97934,17 +98096,23 @@ function markContainer(container, themeName) {
 function mixColor(bg, fg, ratio) {
   return ratio > 0.5 ? fg : bg;
 }
-async function renderBeautifulMermaid(source, container, themeName = "tokyo-night", backgroundColor = "") {
+function sanitizeSvgFonts(svg) {
+  return svg.replace(/@import url\([^)]+\);\s*/g, "").replace(/text\s*\{\s*font-family:\s*[^;]+;\s*\}/, `text { font-family: ${OBSIDIAN_FONT_STACK}; }`).replace(/\.mono\s*\{\s*font-family:\s*[^;]+;\s*\}/, `.mono { font-family: var(--font-monospace), 'SF Mono', 'Fira Code', ui-monospace, monospace; }`);
+}
+async function renderBeautifulMermaid(source, container, themeName = "tokyo-night", backgroundColor = "", diagramWidth = "80%") {
   const theme = themeName === DEFAULT_THEME_OPTION ? DEFAULTS : THEMES[themeName] || THEMES["tokyo-night"];
   const background = backgroundColor.trim() || theme.bg;
   clearElement(container);
   markContainer(container, themeName);
+  container.dataset.beautifulMermaidSource = source;
+  container.style.setProperty("--beautiful-mermaid-width", diagramWidth.trim() || "80%");
   try {
-    const svg = renderMermaidSVG(source.trim(), {
+    const svg = sanitizeSvgFonts(renderMermaidSVG(normalizeBeautifulMermaidSource(source).trim(), {
       ...theme,
       bg: background,
-      font: "var(--font-interface)"
-    });
+      font: "var(--font-interface)",
+      padding: 0
+    }));
     const parser = new DOMParser();
     const svgDoc = parser.parseFromString(svg, "image/svg+xml");
     const svgElement = svgDoc.querySelector("svg");
@@ -97973,6 +98141,7 @@ async function renderBeautifulMermaid(source, container, themeName = "tokyo-nigh
 
 // src/main.ts
 var DEFAULT_THEME_OPTION2 = "default";
+var DIAGRAM_WIDTH_OPTIONS = ["40%", "60%", "80%", "100%", "120%", "160%", "200%"];
 var THEME_LABELS = {
   [DEFAULT_THEME_OPTION2]: "Default",
   "zinc-light": "zinc-light",
@@ -97993,7 +98162,8 @@ var THEME_LABELS = {
 };
 var DEFAULT_SETTINGS = {
   theme: "tokyo-night",
-  backgroundColor: ""
+  backgroundColor: "",
+  diagramWidth: "80%"
 };
 function formatThemeLabel(themeName) {
   const explicitLabel = THEME_LABELS[themeName];
@@ -98010,6 +98180,13 @@ function formatThemeLabel(themeName) {
 function getThemeNames() {
   return Object.keys(THEMES).sort((left, right) => left.localeCompare(right));
 }
+function normalizeSettings(settings) {
+  const merged = { ...DEFAULT_SETTINGS, ...settings != null ? settings : {} };
+  if (!DIAGRAM_WIDTH_OPTIONS.includes(merged.diagramWidth)) {
+    merged.diagramWidth = DEFAULT_SETTINGS.diagramWidth;
+  }
+  return merged;
+}
 var BeautifulMermaidPlugin = class extends import_obsidian.Plugin {
   async onload() {
     await this.loadSettings();
@@ -98021,7 +98198,8 @@ var BeautifulMermaidPlugin = class extends import_obsidian.Plugin {
             source,
             el,
             this.settings.theme,
-            this.settings.backgroundColor
+            this.settings.backgroundColor,
+            this.settings.diagramWidth
           );
         } catch (error) {
           console.error("Beautiful Mermaid error:", error);
@@ -98036,10 +98214,36 @@ var BeautifulMermaidPlugin = class extends import_obsidian.Plugin {
   }
   async loadSettings() {
     const loaded = await this.loadData();
-    this.settings = { ...DEFAULT_SETTINGS, ...loaded != null ? loaded : {} };
+    this.settings = normalizeSettings(loaded);
   }
   async saveSettings() {
     await this.saveData(this.settings);
+    await this.refreshOpenPreviews();
+  }
+  async refreshOpenPreviews() {
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      const view = leaf.view;
+      if (view instanceof import_obsidian.MarkdownView) {
+        const renderedBlocks = view.containerEl.querySelectorAll("[data-beautiful-mermaid-source]");
+        if (renderedBlocks.length > 0) {
+          await Promise.all(Array.from(
+            renderedBlocks,
+            (block) => {
+              var _a2;
+              return renderBeautifulMermaid(
+                (_a2 = block.dataset.beautifulMermaidSource) != null ? _a2 : "",
+                block,
+                this.settings.theme,
+                this.settings.backgroundColor,
+                this.settings.diagramWidth
+              );
+            }
+          ));
+        } else {
+          view.previewMode.rerender(true);
+        }
+      }
+    }
   }
 };
 var BeautifulMermaidSettingTab = class extends import_obsidian.PluginSettingTab {
@@ -98065,6 +98269,16 @@ var BeautifulMermaidSettingTab = class extends import_obsidian.PluginSettingTab 
       this.plugin.settings.backgroundColor = value.trim();
       await this.plugin.saveSettings();
     }));
+    new import_obsidian.Setting(containerEl).setName("Diagram width").setDesc("Select the rendered diagram container width.").addDropdown((dropdown) => {
+      for (const width of DIAGRAM_WIDTH_OPTIONS) {
+        dropdown.addOption(width, width);
+      }
+      dropdown.setValue(this.plugin.settings.diagramWidth).onChange(async (value) => {
+        this.plugin.settings.diagramWidth = value;
+        await this.plugin.saveSettings();
+      });
+      return dropdown;
+    });
     new import_obsidian.Setting(containerEl).setName("About").setDesc("Render ```beautiful-mermaid``` code blocks with enhanced aesthetics and more than 15 built-in themes.").setHeading();
     new import_obsidian.Setting(containerEl).setName("Usage").setDesc("Use fenced code blocks with the language set to beautiful-mermaid.").setClass("mod-warning");
   }

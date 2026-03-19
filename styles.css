@@ -1,5 +1,5 @@
 .beautiful-mermaid-container {
-  width: 80%;
+  width: var(--beautiful-mermaid-width, 80%);
   margin: 0.75rem auto;
 }
 

@@ -1,4 +1,5 @@
 import { renderMermaidSVG, THEMES, DEFAULTS } from 'beautiful-mermaid';
+import { normalizeBeautifulMermaidSource } from './source-normalizer';
 
 // Beautiful Mermaid renderer for Obsidian
 // This module provides a wrapper around beautiful-mermaid library
@@ -14,6 +15,7 @@ interface BeautifulMermaidTheme {
 }
 
 const DEFAULT_THEME_OPTION = 'default';
+const OBSIDIAN_FONT_STACK = "var(--font-text), var(--font-interface), -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
 
 function clearElement(element: HTMLElement): void {
     while (element.firstChild) {
@@ -33,6 +35,13 @@ function mixColor(bg: string, fg: string, ratio: number): string {
     return ratio > 0.5 ? fg : bg;
 }
 
+function sanitizeSvgFonts(svg: string): string {
+    return svg
+        .replace(/@import url\([^)]+\);\s*/g, '')
+        .replace(/text\s*\{\s*font-family:\s*[^;]+;\s*\}/, `text { font-family: ${OBSIDIAN_FONT_STACK}; }`)
+        .replace(/\.mono\s*\{\s*font-family:\s*[^;]+;\s*\}/, `.mono { font-family: var(--font-monospace), 'SF Mono', 'Fira Code', ui-monospace, monospace; }`);
+}
+
 /**
  * Render a beautiful Mermaid diagram
  * @param source - The Mermaid source code
@@ -43,7 +52,8 @@ export async function renderBeautifulMermaid(
     source: string,
     container: HTMLElement,
     themeName: string = 'tokyo-night',
-    backgroundColor: string = ''
+    backgroundColor: string = '',
+    diagramWidth: string = '80%'
 ): Promise<void> {
     // Get the theme
     const theme = (
@@ -56,13 +66,16 @@ export async function renderBeautifulMermaid(
     // Clear container
     clearElement(container);
     markContainer(container, themeName);
+    container.dataset.beautifulMermaidSource = source;
+    container.style.setProperty('--beautiful-mermaid-width', diagramWidth.trim() || '80%');
 
     try {
-        const svg = renderMermaidSVG(source.trim(), {
+        const svg = sanitizeSvgFonts(renderMermaidSVG(normalizeBeautifulMermaidSource(source).trim(), {
             ...theme,
             bg: background,
             font: 'var(--font-interface)',
-        });
+            padding: 0,
+        }));
 
         const parser = new DOMParser();
         const svgDoc = parser.parseFromString(svg, 'image/svg+xml');
